@@ -1,0 +1,192 @@
+# Release: runs when a pull request is merged into main.
+#
+# Job "github-release":
+#   1. Reads "## Version:" from wow_pa_svenska.toc.
+#   2. Stops quietly if the tag v<version> already exists (version not bumped).
+#   3. Builds WowPaSvenska-<version>.zip (same contents as the old manual release).
+#   4. Creates the GitHub release v<version> with the zip attached.
+#
+# Job "curseforge" (after github-release):
+#   Downloads the zip and the release notes from the GitHub release and uploads
+#   them to CurseForge. If only this job fails, use "Re-run failed jobs" in the
+#   Actions tab: the GitHub release is not touched again. A version that is
+#   already on GitHub can also be uploaded by hand: Actions -> Release ->
+#   "Run workflow", enter the version (e.g. 1.5.0). Check CurseForge first so
+#   the same version is not uploaded twice.
+#
+# The changelog (Swedish) is the "## <version>" section of CHANGELOG.md, written
+# in the pull request. The workflow fails before releasing anything if it is missing.
+#
+# Repository settings needed:
+#   Secret   CURSEFORGE_API_TOKEN   token from https://authors.curseforge.com/account/api-tokens
+#   Variable CURSEFORGE_PROJECT_ID  numeric project id (shown on the CurseForge project page)
+
+name: Release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version already released on GitHub to upload to CurseForge (e.g. 1.5.0)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  ADDON_DIR: wow_pa_svenska
+  ZIP_PREFIX: WowPaSvenska
+  CF_API: https://wow.curseforge.com/api
+  CF_GAME_VERSION: "1.60.1"
+  CF_RELEASE_TYPE: release
+
+jobs:
+  github-release:
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      released: ${{ steps.release.outputs.released }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+
+      - name: Read version from .toc
+        id: version
+        run: |
+          version=$(sed -n 's/^## Version:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$ADDON_DIR.toc" | head -n1 | tr -d '\r')
+          if [ -z "$version" ]; then
+            echo "::error::No '## Version:' line in $ADDON_DIR.toc"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "name=$ZIP_PREFIX-$version" >> "$GITHUB_OUTPUT"
+          echo "Version: $version"
+
+      - name: Skip if this version is already released
+        id: check
+        run: |
+          if git rev-parse -q --verify "refs/tags/${{ steps.version.outputs.tag }}" >/dev/null; then
+            echo "Tag ${{ steps.version.outputs.tag }} already exists; nothing to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Extract changelog for this version
+        if: steps.check.outputs.skip == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # Everything between "## <version>" and the next "## " heading.
+          awk -v v="$VERSION" '
+            /^## / { if (found) exit; if ($2 == v) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md | sed -e '/./,$!d' > changelog.md
+          if ! grep -q '[^[:space:]]' changelog.md; then
+            echo "::error::CHANGELOG.md has no '## $VERSION' section. Add one before releasing."
+            exit 1
+          fi
+          cat changelog.md
+
+      - name: Build zip
+        if: steps.check.outputs.skip == 'false'
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          tmp=$(mktemp -d)
+          git archive HEAD --prefix="$ADDON_DIR/" | tar -x -C "$tmp"
+          (cd "$tmp/$ADDON_DIR" && rm -rf .github tests tools AGENTS.md CONTRIBUTING.md README.md CHANGELOG.md .gitignore)
+          (cd "$tmp" && zip -rq "$GITHUB_WORKSPACE/$NAME.zip" "$ADDON_DIR")
+          unzip -l "$NAME.zip"
+
+      - name: Create GitHub release
+        id: release
+        if: steps.check.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          NAME: ${{ steps.version.outputs.name }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          gh release create "$TAG" "$NAME.zip" \
+            --target "$SHA" \
+            --title "$VERSION" \
+            --notes-file changelog.md
+          echo "released=true" >> "$GITHUB_OUTPUT"
+
+  curseforge:
+    needs: github-release
+    # Runs after a new GitHub release, or by hand (workflow_dispatch) for an existing one.
+    if: >-
+      !cancelled() && (
+        github.event_name == 'workflow_dispatch' ||
+        (needs.github-release.result == 'success' && needs.github-release.outputs.released == 'true')
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download zip and notes from the GitHub release
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || needs.github-release.outputs.version }}
+        run: |
+          VERSION="${VERSION#v}"
+          name="$ZIP_PREFIX-$VERSION"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$name.zip"
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json body --jq .body | tr -d '\r' > changelog.md
+          if ! grep -q '[^[:space:]]' changelog.md; then
+            echo "::error::Release v$VERSION has no notes to use as changelog."
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to CurseForge
+        env:
+          CF_TOKEN: ${{ secrets.CURSEFORGE_API_TOKEN }}
+          CF_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          NAME: ${{ steps.fetch.outputs.name }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_PROJECT_ID" ]; then
+            echo "::error::Set the CURSEFORGE_API_TOKEN secret and the CURSEFORGE_PROJECT_ID variable."
+            exit 1
+          fi
+
+          # Game version name -> id (GET /api/game/versions).
+          curl -fsS -H "X-Api-Token: $CF_TOKEN" "$CF_API/game/versions" > versions.json
+          ids=$(jq -c --arg n "$CF_GAME_VERSION" '[.[] | select(.name == $n) | .id]' versions.json)
+          if [ "$(jq length <<<"$ids")" -ne 1 ]; then
+            echo "::error::Expected exactly one CurseForge game version named '$CF_GAME_VERSION', got: $ids"
+            echo "Versions starting with 1.:"
+            jq -r '.[] | select(.name | startswith("1.")) | "\(.id)\t\(.name)\t\(.gameVersionTypeID)"' versions.json
+            exit 1
+          fi
+
+          # isMarkedForManualRelease=false: "publish this file automatically once approved".
+          jq -n \
+            --rawfile changelog changelog.md \
+            --arg displayName "$NAME" \
+            --arg releaseType "$CF_RELEASE_TYPE" \
+            --argjson gameVersions "$ids" \
+            '{changelog: $changelog, changelogType: "markdown", displayName: $displayName,
+              gameVersions: $gameVersions, releaseType: $releaseType,
+              isMarkedForManualRelease: false}' > metadata.json
+          cat metadata.json
+
+          curl -fsS -X POST \
+            -H "X-Api-Token: $CF_TOKEN" \
+            -F "metadata=<metadata.json;type=application/json" \
+            -F "file=@$NAME.zip;type=application/zip" \
+            "$CF_API/projects/$CF_PROJECT_ID/upload-file"
+          echo
