@@ -386,6 +386,10 @@ Include the following in your pull request:
 
 Keep pull requests focused. Smaller changes are easier to review and merge.
 
+### Releases
+
+A release happens automatically when a pull request that bumps `## Version:` in `wow_pa_svenska.toc` is merged into `main` (`.github/workflows/release.yml`). The pull request must also add a `## <version>` section to `CHANGELOG.md`, written in Swedish. The workflow builds `WowPaSvenska-<version>.zip`, creates the GitHub release `v<version>` and uploads the file to CurseForge, all with that changelog text. A merge that does not change the version releases nothing.
+
 ## Questions and feedback
 
 - [Report a bug or suggest an improvement](https://github.com/Croes1/wow-pa-svenska/issues).
