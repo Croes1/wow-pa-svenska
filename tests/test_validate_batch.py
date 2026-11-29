@@ -143,6 +143,25 @@ class ValidatorQuestTest(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn("3 kolumner (vantade 2)", res.stdout)
 
+    def test_npc_personal_name_marker_silences_warning(self):
+        src = write_file(self.dir, "src.tsv", "id\tname\ttitle\n14874\tKaru\tFlight Master\n")
+        dst = write_file(self.dir, "dst.tsv", "14874\tKaru\n")
+        data = os.path.join(self.dir, "Data")
+        os.mkdir(data)
+        write_file(data, "Glossary.lua", "-- wps:personnamn Karu\nWPS.L.names_glossary_npc = {\n}\n")
+        res = subprocess.run([sys.executable, str(SCRIPT), src, dst, "npcs", "--data-dir", data],
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertIn("RESULTAT: OK (0 varningar)", res.stdout)
+        # Utan markering: samma rad ger varningen.
+        empty = os.path.join(self.dir, "Empty")
+        os.mkdir(empty)
+        write_file(empty, "Glossary.lua", "WPS.L.names_glossary_npc = {\n}\n")
+        res = subprocess.run([sys.executable, str(SCRIPT), src, dst, "npcs", "--data-dir", empty],
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stdout)
+        self.assertIn("namnet oforandrat", res.stdout)
+
     def test_quest_output_wrong_column_counts_fail(self):
         src = write_file(self.dir, "src.tsv", QUESTS_SRC.splitlines()[-1] + "\n")
         bad5 = write_file(self.dir, "bad5.tsv", "93429\tTheir suffering must end.\t\t\t\n")

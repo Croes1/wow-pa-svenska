@@ -16,8 +16,8 @@ New translations are AI-assisted and reviewed using shared terminology and trans
 |---|---|
 | Föremål | Namn och beskrivningar, cirka 17 700 |
 | Förmågor | Nästan alla namn och cirka 3 200 beskrivningar |
-| Uppdrag | Cirka 2 100 av 4 200, inklusive alla uppdrag upp till nivå 30 för båda sidor |
-| NPC:er | Cirka 4 400 namn och 100 dialogtexter |
+| Uppdrag | Cirka 2 450 av 4 200, inklusive alla uppdrag upp till nivå 30 för båda sidor |
+| NPC:er | Cirka 4 600 namn och 100 dialogtexter |
 | Buffar och debuffar | De vanligaste |
 | Gränssnitt | Menyer, karaktärspanel, karta, spellista och yrkesfönster |
 | Chatt | Cirka 190 typer av systemmeddelanden |
@@ -51,8 +51,9 @@ Några användbara kommandon:
 | `/wps diag` | Visar diagnostikinformation |
 | `/wps fel <kommentar>` | Rapporterar en felaktig översättning |
 | `/wps tipdebug on` / `off` | Loggar tooltips för felsökning (t.ex. text som blinkar) |
+| `/wps tangent alt` / `ctrl` / `shift` / `av` | Väljer tangenten som visar engelskan i tooltips |
 
-Du kan också hålla **Alt** över en tooltip för att tillfälligt visa den engelska texten.
+Du kan också hålla **Alt** över en tooltip för att tillfälligt visa den engelska texten. Tangenten kan bytas till Ctrl eller Shift, eller stängas av, i inställningarna eller med `/wps tangent`.
 
 ### Hjälp till!
 

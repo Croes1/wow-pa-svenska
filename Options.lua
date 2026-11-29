@@ -7,8 +7,11 @@ local function Status()
 	for _, c in ipairs(WPS.CATEGORIES) do
 		WPS.Print(("  %s: %s – %s"):format(c.key, WPS.db[c.key] and "|cff00ff00på|r" or "|cffff4444av|r", c.label))
 	end
-	WPS.Print("Kommandon: /wps (öppna panelen), /wps orig (växla original/svenska), /wps diag, /wps status, /wps fel <kommentar>, /wps dump (samla engelska texter), /wps tipdebug on|off (logg för felsökning av tooltips)")
-	WPS.Print("Tips: håll Alt över en tooltip för engelskan. Bind en tangent under Alternativ > Tangentbindningar > AddOns.")
+	WPS.Print("Kommandon: /wps (öppna panelen), /wps orig (växla original/svenska), /wps tangent alt|ctrl|shift|av (tangent för engelska i tooltips), /wps diag, /wps status, /wps fel <kommentar>, /wps dump (samla engelska texter), /wps tipdebug on|off (logg för felsökning av tooltips)")
+	local key = WPS.OriginalKeyLabel()
+	WPS.Print(key and ("Tips: håll %s över en tooltip för engelskan (ändra med /wps tangent alt|ctrl|shift|av)."):format(key)
+		or "Tangenten för engelska i tooltips är av (slå på med /wps tangent alt|ctrl|shift).")
+	WPS.Print("Bind en tangent för att växla all text under Alternativ > Tangentbindningar > AddOns.")
 end
 
 local function Count(t)
@@ -21,6 +24,8 @@ local function Diag()
 	local version, build, _, toc = GetBuildInfo()
 	WPS.Print("Build", version, build, "Interface", toc)
 	WPS.Print(("Data: %d quests, %d items, %d spells"):format(Count(WPS.L.quest), Count(WPS.L.item), Count(WPS.L.spell)))
+	WPS.Print(("Insamlade dialograder utan översättning: %d (sparas i SavedVariables vid /reload)"):format(
+		Count(WPS.db.gossipMissing or {})))
 	local names = {}
 	for name in pairs(WPS.hooks) do names[#names + 1] = name end
 	table.sort(names)
@@ -113,9 +118,11 @@ end
 
 local panel
 local boxes = {}
+local keyBoxes = {} -- tangenten för engelska i tooltips; fungerar som radioknappar
 
 local function RefreshPanel()
 	for key, cb in pairs(boxes) do cb:SetChecked(WPS.db[key] and true or false) end
+	for key, cb in pairs(keyBoxes) do cb:SetChecked(WPS.db.origKey == key) end
 end
 
 local function SetAll(on)
@@ -169,6 +176,27 @@ local function BuildPanel()
 		y = y - 38
 	end
 
+	-- Tangenten som visar engelskan i tooltips medan den hålls, på en rad (panelen är nästan full).
+	-- "Allt på/av" rör den inte.
+	local keyHead = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+	keyHead:SetPoint("TOPLEFT", 16, y - 7)
+	keyHead:SetText("Engelska i tooltips medan du håller:")
+	local prev = keyHead
+	for _, k in ipairs(WPS.ORIG_KEYS) do
+		local rb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+		rb:SetPoint("LEFT", prev, "RIGHT", prev == keyHead and 8 or 4, 0)
+		rb:SetScript("OnClick", function()
+			WPS.db.origKey = k.key
+			RefreshPanel()
+		end)
+		keyBoxes[k.key] = rb
+		local label = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		label:SetPoint("LEFT", rb, "RIGHT", 0, 1)
+		label:SetText(k.label)
+		prev = label
+	end
+	y = y - 30
+
 	local on = Button(panel, "Allt på", 100, function() SetAll(true) end)
 	on:SetPoint("TOPLEFT", 20, y - 8)
 	local off = Button(panel, "Allt av", 100, function() SetAll(false) end)
@@ -179,10 +207,8 @@ local function BuildPanel()
 	local hint = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 	hint:SetPoint("TOPLEFT", on, "BOTTOMLEFT", 0, -12)
 	hint:SetJustifyH("LEFT")
-	hint:SetText("Ändringar gäller nästa gång ett fönster eller en tooltip öppnas. Text som redan visas byts\n" ..
-		"tillbaka först när du laddar om gränssnittet.\n\n" ..
-		"Håll Alt över en tooltip för att se engelskan. Bind en tangent för att växla all text under\n" ..
-		"Tangentbindningar > AddOns. Kommandon: /wps (den här panelen), /wps status, /wps fel <kommentar>.")
+	hint:SetText("Ändringar gäller nästa gång ett fönster eller en tooltip öppnas; text som redan visas byts först\n" ..
+		"när du laddar om gränssnittet. Växla all text: Tangentbindningar > AddOns. Kommandon: /wps status, /wps fel.")
 
 	panel:SetScript("OnShow", RefreshPanel)
 	RefreshPanel()
@@ -226,6 +252,16 @@ SlashCmdList.WPS = function(msg)
 		WPS.Toggle()
 	elseif cmd == "diag" then
 		Diag()
+	elseif cmd == "tangent" then
+		-- Tangenten som visar engelskan i tooltips: /wps tangent alt|ctrl|shift|av
+		local choice = ({ alt = "ALT", ctrl = "CTRL", shift = "SHIFT", av = "NONE", off = "NONE", none = "NONE" })[arg]
+		if choice then
+			WPS.db.origKey = choice
+			RefreshPanel()
+		end
+		local key = WPS.OriginalKeyLabel()
+		WPS.Print(key and ("Håll %s över en tooltip för engelskan."):format(key)
+			or "Tangenten för engelska i tooltips är av.", "Välj med /wps tangent alt|ctrl|shift|av.")
 	elseif cmd == "dump" then
 		Dump(arg)
 	elseif cmd == "tipdebug" then

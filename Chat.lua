@@ -4,8 +4,10 @@
 --
 -- Mönstren byggs vid inloggning från klientens egna globala strängar (LOOT_ITEM_SELF osv.),
 -- så de matchar exakt det klienten skriver. Saknas en sträng i klienten hoppas den över.
--- Länkar ([Föremål]) lämnas orörda: ändrad länktext gör att shift-klick och länkning
--- i chatten slutar fungera.
+-- Föremålslänkar ([Copper Ore]) i systemmeddelanden får svenskt namn via föremålets id. Ändrad
+-- länktext skulle annars följa med när man shift-klickar länken in i chattrutan, och en länk vars
+-- namn inte stämmer med föremålet går inte att skicka. Därför byts länken tillbaka till originalet
+-- direkt efter att den infogats (AfterInsertLink). Andra länktyper och spelares egna rader lämnas orörda.
 
 local _, WPS = ...
 
@@ -55,8 +57,8 @@ local TEMPLATES = {
 	YOU_LOOT_MONEY = "Du plundrar {1}",
 	LOOT_MONEY = "{1} plundrar {2}.",
 	LOOT_MONEY_SPLIT = "Din andel av bytet är {1}.",
-	LOOT_MONEY_SPLIT_GUILD = "Din andel av bytet är {1}. ({2} skickades till gillebanken)",
-	YOU_LOOT_MONEY_GUILD = "Du plundrar {1} ({2} skickades till gillebanken)",
+	LOOT_MONEY_SPLIT_GUILD = "Din andel av bytet är {1}. ({2} skickades till guildbanken)",
+	YOU_LOOT_MONEY_GUILD = "Du plundrar {1} ({2} skickades till guildbanken)",
 	ERR_QUEST_REWARD_MONEY_S = "Erhöll {1}.",
 
 	-- Anseende
@@ -211,13 +213,13 @@ local TEMPLATES = {
 	ERR_AUCTION_EXPIRED_S = "Din auktion av {1} har gått ut.",
 	ERR_AUCTION_REMOVED_S = "Din auktion av {1} har avbrutits av säljaren.",
 
-	-- Gille, vänner, ignorera
-	ERR_GUILD_JOIN_S = "{1} har gått med i gillet.",
-	ERR_GUILD_LEAVE_S = "{1} har lämnat gillet.",
-	ERR_GUILD_INVITE_S = "Du har bjudit in {1} till ditt gille.",
+	-- Guild, vänner, ignorera
+	ERR_GUILD_JOIN_S = "{1} har gått med i guilden.",
+	ERR_GUILD_LEAVE_S = "{1} har lämnat guilden.",
+	ERR_GUILD_INVITE_S = "Du har bjudit in {1} till din guild.",
 	ERR_GUILD_PROMOTE_SSS = "{1} har befordrat {2} till {3}.",
 	ERR_GUILD_DEMOTE_SSS = "{1} har degraderat {2} till {3}.",
-	ERR_GUILD_REMOVE_SS = "{1} har sparkats ut ur gillet av {2}.",
+	ERR_GUILD_REMOVE_SS = "{1} har sparkats ut ur guilden av {2}.",
 	ERR_FRIEND_NOT_FOUND = "Spelaren hittades inte.",
 	ERR_FRIEND_ALREADY_S = "{1} är redan din vän.",
 	ERR_IGNORE_ADDED_S = "{1} ignoreras nu.",
@@ -284,8 +286,56 @@ local function QuestTitle(title)
 	return q and q.t or title
 end
 
+---------------------------------------------------------------------------
+-- Föremålslänkar
+---------------------------------------------------------------------------
+
+local linkOriginal = {} -- "|Hitem:...|h[svenska]|h" -> "|Hitem:...|h[English]|h"
+local linksSafe = false -- sätts när infognings-hooken sitter; utan den lämnas länkarna orörda
+
+-- Svenskt namn för föremålet i en länk, eller nil. Länkens fält efter id:t är
+-- enchant:gem1:gem2:gem3:gem4:suffix; med slumpad ändelse ("of the Bear") stämmer inte
+-- grundnamnet, så då används bara ett exakt namnuppslag på hela den engelska texten.
+local function ItemLinkName(id, params, en)
+	if not WPS.On("item") then return end
+	local fields = {}
+	for f in (params:sub(2) .. ":"):gmatch("([^:]*):") do fields[#fields + 1] = f end
+	local suffix = fields[6]
+	if suffix and suffix ~= "" and suffix ~= "0" then return WPS.Name(en) end
+	local t = WPS.L.item[tonumber(id)]
+	return (t and t.n) or WPS.Name(en)
+end
+
+local function TranslateLinks(s)
+	if not linksSafe then return s end
+	return (s:gsub("(|Hitem:(%d+)([^|]*)|h%[)([^%]]*)(%]|h)", function(head, id, params, en, tail)
+		local sv = ItemLinkName(id, params, en)
+		if not sv or sv == en then return nil end
+		local out = head .. sv .. tail
+		linkOriginal[out] = head .. en .. tail
+		return out
+	end))
+end
+
+-- Svensk länk -> originallänken (för text som är på väg att skickas).
+local function RestoreLinks(text)
+	return (text:gsub("|Hitem:[^|]*|h%[[^%]]*%]|h", function(link) return linkOriginal[link] end))
+end
+
+-- Shift-klick på en länk i chatten infogar den visade (svenska) länken i den aktiva chattrutan.
+-- Byt tillbaka den direkt, annars kan meddelandet inte skickas.
+local function AfterInsertLink(text)
+	if type(text) ~= "string" or not text:find("|Hitem:", 1, true) or RestoreLinks(text) == text then return end
+	local getActive = (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or ChatEdit_GetActiveWindow
+	local editBox = getActive and getActive()
+	if not (editBox and editBox.GetText and editBox.SetText) then return end
+	local current = editBox:GetText()
+	local fixed = RestoreLinks(current)
+	if fixed ~= current then editBox:SetText(fixed) end
+end
+
 local function Word(s)
-	if s:find("|H", 1, true) then return s end -- länk: rör inte
+	if s:find("|H", 1, true) then return TranslateLinks(s) end -- bara föremålslänkar översätts
 	local direct = WPS.Name(s) or WORDS[s]
 	if direct then return direct end
 	s = s:gsub("(%d+) (%a+)", function(n, unit)
@@ -430,6 +480,18 @@ WPS.OnLogin(function()
 	BuildRules()
 	for _, e in ipairs(SYSTEM_EVENTS) do ChatFrame_AddMessageEventFilter(e, SystemFilter) end
 	for _, e in ipairs(NPC_EVENTS) do ChatFrame_AddMessageEventFilter(e, NpcFilter) end
+
+	-- Shift-klick-infogning: ChatFrameUtil.InsertLink i nya klienter, ChatEdit_InsertLink i äldre
+	-- (där är den andra ett alias som pekar på originalet, så båda hookas).
+	local insertHooked = false
+	if ChatFrameUtil and type(ChatFrameUtil.InsertLink) == "function" then
+		insertHooked = pcall(hooksecurefunc, ChatFrameUtil, "InsertLink", AfterInsertLink) or insertHooked
+	end
+	if type(ChatEdit_InsertLink) == "function" then
+		insertHooked = pcall(hooksecurefunc, "ChatEdit_InsertLink", AfterInsertLink) or insertHooked
+	end
+	linksSafe = insertHooked
+	WPS.hooks["Chatt: länkar tillbaka vid infogning"] = insertHooked
 
 	local f = CreateFrame("Frame")
 	f:RegisterEvent("QUEST_LOG_UPDATE")

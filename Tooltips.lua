@@ -1,5 +1,5 @@
 -- Item-, spell-, buff- och NPC-tooltips via TooltipDataProcessor (efterhook, ingen ersättning av Blizzards kod).
--- Håll Alt för att se engelskan. Items får en grå rad med originalnamnet (AH-sökning kräver engelska).
+-- Håll den valda tangenten (Alt som standard, se inställningarna) för att se engelskan. Items får en grå rad med originalnamnet (AH-sökning kräver engelska).
 
 local _, WPS = ...
 
@@ -34,7 +34,7 @@ local function FindLine(tooltip, matches)
 end
 
 local function Active(category)
-	return WPS.On(category) and not IsAltKeyDown()
+	return WPS.On(category) and not WPS.OriginalKeyDown()
 end
 
 ---------------------------------------------------------------------------
@@ -95,7 +95,7 @@ WPS.tooltipHandled = setmetatable({}, { __mode = "k" })
 
 local function TranslateDataLines(tooltip, data)
 	WPS.tooltipHandled[tooltip] = true
-	local translate = WPS.UITranslate
+	local translate = WPS.UITranslateTooltip or WPS.UITranslate
 	local lines = data and data.lines
 	if not (translate and lines and WPS.On("ui")) then return end
 	local own = {}
@@ -147,7 +147,7 @@ local function OnItem(tooltip, data)
 	if t.n and english and english ~= t.n then
 		line1:SetText(t.n)
 		-- Grå rad med originalnamn skapat genom AddLine() taintar oss.
-		-- För nu visar tooltips bara svenska namn; du kan se engelska med Alt.
+		-- För nu visar tooltips bara svenska namn; du kan se engelska med tangenten för originaltext.
 	end
 
 	if t.d and t.h then
@@ -219,8 +219,44 @@ end
 -- NPC:er (muspekaren över en varelse)
 ---------------------------------------------------------------------------
 
+local function Plain(s)
+	return (s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
+end
+
+-- Spelare: "Level 38 Human Warrior (Player)". Ras och klass kan innehålla mellanslag ("Night Elf"),
+-- så formatnycklarna i Ui.lua kan inte dela upp dem. Spelarens engelska ras och klass fås exakt från
+-- GUID:en, och just de orden byts på den rad som innehåller båda.
+local function TranslatePlayerLine(tooltip, guid)
+	if not (GetPlayerInfoByGUID and WPS.On("ui")) then return end
+	local classLocal, classFile, raceLocal, raceFile = GetPlayerInfoByGUID(guid)
+	if isSecret(classLocal) or isSecret(raceLocal) then return end
+	local raceSv = raceFile and WPS.RACE_SV[raceFile]
+	local classSv = classFile and WPS.CLASS_SV[classFile]
+	if not (raceSv and classSv and raceLocal and classLocal) then return end
+	local name = tooltip:GetName()
+	for i = 2, tooltip:NumLines() do
+		local fs = _G[name .. "TextLeft" .. i]
+		local text = fs and fs:GetText()
+		local usable = type(text) == "string" and not isSecret(text)
+		if usable and (text:find("^Level ") or text:find("^Nivå "))
+			and text:find(raceLocal, 1, true) and text:find(classLocal, 1, true) then
+			local out = text:gsub("^Level ", "Nivå ")
+			out = out:gsub(Plain(raceLocal), raceSv, 1)
+			out = out:gsub(Plain(classLocal), classSv, 1)
+			out = out:gsub(" %(Player%)$", " (spelare)")
+			if out ~= text then
+				fs:SetText(out)
+				tooltip:Show()
+			end
+			return
+		end
+	end
+end
+
 local function OnUnit(tooltip, data)
-	if not (data and data.guid and Active("npc")) then return end
+	if not (data and data.guid) or isSecret(data.guid) then return end
+	if data.guid:match("^Player%-") then pcall(TranslatePlayerLine, tooltip, data.guid) end
+	if not Active("npc") then return end
 	local unitType, id = data.guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)")
 	local isNpc = unitType == "Creature" or unitType == "Vehicle"
 	local sv = isNpc and WPS.L.npc[tonumber(id)]
@@ -288,7 +324,7 @@ local function Safe(fn)
 		local ok, res = pcall(fn, tooltip, data)
 		if dbg then
 			WPS.TipLog("post", kind, tooltip:GetName(), "id=" .. Show(data and data.id), "type=" .. Show(data and data.type),
-				"alt=" .. Show(IsAltKeyDown()), ok and Show(res or "-") or ("ERROR:" .. Show(res)),
+				"alt=" .. Show(WPS.OriginalKeyDown()), ok and Show(res or "-") or ("ERROR:" .. Show(res)),
 				"|", before, "->", Line1(tooltip))
 		end
 		if dbg then pcall(LogDataLines, tooltip, data, kind) end
@@ -355,7 +391,7 @@ WPS.OnLogin(function()
 			local fs = _G[name .. "TextLeft" .. i]
 			local text = fs and fs:GetText()
 			if text and not isSecret(text) and EXTRA[text] then
-				local sv = WPS.UITranslate(text)
+				local sv = (WPS.UITranslateTooltip or WPS.UITranslate)(text)
 				if sv then fs:SetText(sv) end
 			end
 		end
@@ -364,6 +400,50 @@ WPS.OnLogin(function()
 		if tip then
 			pcall(hooksecurefunc, tip, "AddLine", function(self) pcall(TranslateExtras, self) end)
 			pcall(hooksecurefunc, tip, "Show", function(self) pcall(TranslateExtras, self) end)
+		end
+	end
+
+	-- Yrkesfönstren (Classic): SetTradeSkillItem och SetCraftItem är äldre metoder som inte går genom
+	-- TooltipDataProcessor, så post-anropen ovan körs aldrig för dem. Fönstrets OnUpdate bygger om
+	-- tooltipen varje bildruta medan muspekaren står på ikonen, och bara UI-genomgången (var 0,2 s)
+	-- översatte: det blinkade (debug_data/item_flicker, Parachute Cloak). Översätt direkt efter varje
+	-- ombyggnad med samma OnItem som övriga föremål; raderna som finns just då räknas som Blizzards.
+	local itemFromLegacy = Safe(OnItem)
+	local function AfterLegacyItem(tip, link)
+		if type(link) ~= "string" or isSecret(link) then return end
+		local id = tonumber(link:match("|Hitem:(%d+)"))
+		if not id then return end
+		local lines, name = {}, tip:GetName()
+		for i = 1, tip:NumLines() do
+			local line = {}
+			for _, side in ipairs({ "Left", "Right" }) do
+				local fs = _G[name .. "Text" .. side .. i]
+				local text = fs and fs:IsShown() and fs:GetText()
+				if type(text) == "string" and text ~= "" and not isSecret(text) then
+					line[side == "Left" and "leftText" or "rightText"] = text
+				end
+			end
+			lines[#lines + 1] = line
+		end
+		itemFromLegacy(tip, { id = id, lines = lines })
+	end
+	local legacy = {
+		SetTradeSkillItem = function(skill, reagent)
+			if reagent then return GetTradeSkillReagentItemLink and GetTradeSkillReagentItemLink(skill, reagent) end
+			return GetTradeSkillItemLink and GetTradeSkillItemLink(skill)
+		end,
+		SetCraftItem = function(index, reagent)
+			if reagent then return GetCraftReagentItemLink and GetCraftReagentItemLink(index, reagent) end
+			return GetCraftItemLink and GetCraftItemLink(index)
+		end,
+	}
+	for method, getLink in pairs(legacy) do
+		if GameTooltip and GameTooltip[method] then
+			local ok = pcall(hooksecurefunc, GameTooltip, method, function(tip, a, b)
+				local okLink, link = pcall(getLink, a, b)
+				if okLink then pcall(AfterLegacyItem, tip, link) end
+			end)
+			WPS.hooks["Tooltip: yrkesfönster (" .. method .. ")"] = ok
 		end
 	end
 
@@ -376,11 +456,11 @@ WPS.OnLogin(function()
 		end
 	end
 
-	-- Alt tryckt/släppt medan tooltipen visas: bygg om den.
+	-- Tangenten för engelska (Alt som standard) tryckt/släppt medan tooltipen visas: bygg om den.
 	local f = CreateFrame("Frame")
 	f:RegisterEvent("MODIFIER_STATE_CHANGED")
 	f:SetScript("OnEvent", function(_, _, key)
-		if (key == "LALT" or key == "RALT") and GameTooltip:IsShown() and GameTooltip.RefreshData then
+		if WPS.IsOriginalModifier(key) and GameTooltip:IsShown() and GameTooltip.RefreshData then
 			GameTooltip:RefreshData()
 		end
 	end)

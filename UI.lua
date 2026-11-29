@@ -146,6 +146,15 @@ function Translate(text, depth)
 	end
 end
 WPS.UITranslate = function(text) return Translate(text, 0) end
+-- I tooltips går WPS.L.ui_tooltip före: "Back" är utrustningsplatsen (Rygg), inte knappen (Tillbaka).
+WPS.UITranslateTooltip = function(text)
+	local tip = WPS.L.ui_tooltip
+	return (tip and tip[text]) or Translate(text, 0)
+end
+
+local function IsTooltip(frame)
+	return frame and frame.GetObjectType and frame:GetObjectType() == "GameTooltip"
+end
 
 -- Sätts när Apply bytt en text; HookGameTooltip läser den för att få tooltipen att mäta om sig.
 local textChanged = false
@@ -153,7 +162,7 @@ local textChanged = false
 local function Apply(fs)
 	local text = fs:GetText()
 	if isSecret(text) or type(text) ~= "string" or text == "" then return end
-	local sv = Translate(text)
+	local sv = IsTooltip(fs.GetParent and fs:GetParent()) and WPS.UITranslateTooltip(text) or Translate(text)
 	if sv and sv ~= text then
 		if WPS.TipLog and WPS.db and WPS.db.tipDebug then
 			local n = fs.GetName and fs:GetName()
@@ -178,9 +187,17 @@ local function Handled(frame)
 	return frame and WPS.tooltipHandled and WPS.tooltipHandled[frame]
 end
 
+-- Den valda tangenten (Alt som standard) visar originaltexten i tooltips (Tooltips.lua: Active).
+-- Genomgången får inte översätta tillbaka medan den hålls, annars växlar tooltipen mellan engelska
+-- och svenska (item_flicker-loggen).
+local function AltOriginal(frame)
+	return (frame == GameTooltip or frame == ItemRefTooltip) and WPS.OriginalKeyDown()
+end
+
 local function AfterSetText(fs)
 	if busy or not WPS.On("ui") then return end
-	if Handled(fs.GetParent and fs:GetParent()) then return end
+	local parent = fs.GetParent and fs:GetParent()
+	if Handled(parent) or AltOriginal(parent) then return end
 	busy = true
 	pcall(Apply, fs)
 	busy = false
@@ -307,6 +324,7 @@ local function HookGameTooltip()
 	-- Tooltipens bredd räknas ut för den engelska texten innan vi byter den. Den svenska texten är ofta
 	-- längre ("Besvärjelsebok (P)") och klipps då med "...". Show() på en synlig tooltip mäter om den.
 	local function WalkTooltip(self)
+		if AltOriginal(self) then return end
 		textChanged = false
 		SafeWalk(self)
 		if textChanged and self:IsShown() then pcall(self.Show, self) end

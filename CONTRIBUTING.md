@@ -130,6 +130,8 @@ python3 tools/validate-batch.py "$WORK/batches/quests-batch-NN.tsv" "$WORK/out/q
 
 `validate-batch.py` checks the ids and their order, the column count and that every placeholder occurs as many times as in the source (exit 1 on errors; warnings need a look). Neither tool can tell whether the Swedish is good.
 
+An NPC name left unchanged gives a warning, because descriptive names should be translated. When it is a personal name kept in English on purpose, add a line `-- wps:personnamn <Name>` to the list above `names_glossary_npc` in `Data/Glossary.lua`; the warning then goes away for that name.
+
 Only if the validator reports a wrong column count (the empty progress and reward columns were dropped), run `python3 tools/fix-empty-columns.py "$WORK/segmented/quests-batch-NN-en-segmented.tsv" "$WORK/out/quests-batch-NN-sv.tsv"` and validate again. It restores trailing empty columns only where the English reference is empty too, and rewrites only the file it is given.
 
 **6. Merge** into `Data/`. Always run `--dry-run` first. It lists every entry it would add (`ADD`, with the id or key and the title or text), the skips (`SKIP`: keys already in `Data/`, the first 10) and the rejections, then the counts:
