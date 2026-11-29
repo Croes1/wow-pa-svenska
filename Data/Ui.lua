@@ -39,7 +39,7 @@ WPS.L.ui = {
 ["Audio Assist"]="Ljudhjälp",
 ["Auto Cancel Away Mode"]="Avbryt borta-läget automatiskt",
 ["Auto Loot"]="Plundra automatiskt",
-["Backpack"]="Ryggväska",
+["Backpack"]="Ryggsäck",
 ["Bag Slots:"]="Väskplatser:",
 ["Balance"]="Balans",
 ["Bandages"]="Förband",
@@ -498,7 +498,7 @@ WPS.L.ui = {
 ["Honor is gained by killing members of the opposite faction in PvP combat. You can use honor points to purchase special items."]="Ära tjänas genom att döda medlemmar av motståndarsidan i PvP-strid. Du kan använda äropoäng för att köpa specialföremål.",
 ["Maximum"]="Maximalt", -- alternativ: "Högsta antal"
 ["Unused"]="Oanvända",
-["Show on Backpack"]="Visa på ryggväskan",
+["Show on Backpack"]="Visa på ryggsäcken",
 
 ---------------------------------------------------------------------------
 -- Statistik (titel, kategorier och rader)
@@ -798,7 +798,7 @@ WPS.L.ui = {
 ["%d/%d Online"]="%d/%d online",
 ["Group Invite"]="Gruppinbjudan",
 ["Group Settings"]="Gruppinställningar",
-["Guild Settings"]="Gilleinställningar",
+["Guild Settings"]="Guildinställningar",
 ["Show Offline Members"]="Visa medlemmar som är offline",
 
 ---------------------------------------------------------------------------
@@ -908,10 +908,11 @@ WPS.L.ui = {
 ["Character Info"]="Rollfigursinfo",
 ["Legacy"]="Arv",
 ["Quest Log"]="Uppdragslogg",
-["Guild & Communities"]="Gille & gemenskaper",
+["Guild & Communities"]="Guild & gemenskaper",
 ["Group Finder"]="Gruppsökare",
 ["World Map"]="Världskarta",
 ["Account Collections"]="Kontosamlingar",
+["Appearances"]="Utseenden", -- fliken i Kontosamlingar (granska mot spelets exakta text)
 ["Shop"]="Butik",
 ["Keyring"]="Nyckelring",
 ["Click to show the calendar."]="Klicka för att visa kalendern.",
@@ -952,13 +953,13 @@ WPS.L.ui = {
 ["Notifications"]="Aviseringar",
 ["Officer"]="Officer",
 ["Only the group leader can create a listing for your group."]="Bara gruppledaren kan skapa en annons för din grupp.",
-["Only the guild master can change these settings."]="Bara gillemästaren kan ändra de här inställningarna.",
-["Preferred Guild Location"]="Önskad gilleplats",
+["Only the guild master can change these settings."]="Bara guildmästaren kan ändra de här inställningarna.",
+["Preferred Guild Location"]="Önskad guildplats",
 ["Preferred Online Language"]="Önskat språk online",
 ["Quests & Zones"]="Uppdrag & zoner",
 ["Quick Join Toasts"]="Snabbanslutningsmeddelanden",
 ["Role Check"]="Rollkontroll",
-["Search Name, Guilds, Levels"]="Sök namn, gillen, nivåer",
+["Search Name, Guilds, Levels"]="Sök namn, guilds, nivåer",
 ["Send Message"]="Skicka meddelande",
 ["Show All Level Ranges"]="Visa alla nivåintervall",
 ["Zone"]="Zon",

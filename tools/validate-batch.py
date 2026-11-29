@@ -33,6 +33,8 @@ VARNINGAR (exit 0, mansklig titt):
     review-mappen i arbetskatalogen via tools/verify-segmentation.py
   - utdatafalt identiskt med engelskan (promptens oforandrad-fallback)
   - npcs: namn oforandrat (personnamn SKA lamnas orandrade; varningen
+    tystas for namn som star som "-- wps:personnamn <Namn>" i
+    Data/Glossary.lua, ett medvetet beslut per namn; --data-dir valjer annan Data-katalog;
     finns for att beskrivande namn inte ska smyga forbi)
   - inledande/avslutande mellanslag i utdatafalt
 
@@ -42,9 +44,32 @@ sitter kvar i mansklig granskning och /wps fel-rapporter fran spelet.
 
 Exitkoder: 0 = ok (varningar ar mojliga), 1 = FEL, 2 = usage-fel.
 """
+import os
 import re
 import sys
 from collections import Counter
+
+# "-- wps:personnamn Baelog" i Data/Glossary.lua: namnet ar ett personnamn som medvetet
+# star kvar pa engelska, sa "namnet oforandrat" ar ingen varning for det.
+PERSONNAMN_RE = re.compile(r"^\s*--\s*wps:personnamn\s+(.+?)\s*$")
+DEFAULT_DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Data")
+
+
+def load_personal_names(data_dir):
+    path = os.path.join(data_dir, "Glossary.lua")
+    names = set()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                m = PERSONNAMN_RE.match(line)
+                if m:
+                    names.add(m.group(1))
+    except OSError:
+        pass
+    return names
+
+
+PERSONAL_NAMES = set()
 
 KIND = {
     "quests": {"in_cols": 2, "out_cols": 6, "in_header": "id\ttext"},
@@ -186,8 +211,9 @@ def check_npc_row(src_cells, dst_cells, sid, errors, warnings):
     if out_name != out_name.strip():
         warnings.append(f"id {sid}: mellanslag kring namnet")
     src_name = src_cells[1] if len(src_cells) > 1 else ""
-    if out_name.strip() == src_name.strip():
-        warnings.append(f"id {sid}: namnet oforandrat (personnamn ar ratt; kontrollera beskrivande namn)")
+    if out_name.strip() == src_name.strip() and src_name.strip() not in PERSONAL_NAMES:
+        warnings.append(f"id {sid}: namnet oforandrat (personnamn ar ratt; kontrollera beskrivande namn;"
+                        f" markera med -- wps:personnamn i Data/Glossary.lua)")
     lost, added = token_diff(src_name, out_name)
     if lost:
         errors.append(f"id {sid}: platshallare saknas: {fmt_counted(lost)}")
@@ -230,10 +256,17 @@ def check_pagetext_row(src_text, out_text, sid, errors, warnings):
 
 
 def main():
-    if len(sys.argv) != 4:
-        print("usage: validate-batch.py <in-tsv> <ut-tsv> quests|npcs|gameobjects|pagetext", file=sys.stderr)
+    args = sys.argv[1:]
+    data_dir = DEFAULT_DATA_DIR
+    if len(args) == 5 and args[3] == "--data-dir":
+        data_dir = args[4]
+        args = args[:3]
+    if len(args) != 3:
+        print("usage: validate-batch.py <in-tsv> <ut-tsv> quests|npcs|gameobjects|pagetext [--data-dir DIR]",
+              file=sys.stderr)
         return 2
-    inp, outp, kind = sys.argv[1], sys.argv[2], sys.argv[3]
+    inp, outp, kind = args
+    PERSONAL_NAMES.update(load_personal_names(data_dir))
     if kind not in KIND:
         print(f"okand sort {kind!r}: anvand quests, npcs, gameobjects eller pagetext", file=sys.stderr)
         return 2
