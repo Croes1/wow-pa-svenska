@@ -17,7 +17,7 @@
 # The changelog (Swedish) is the "## <version>" section of CHANGELOG.md, written
 # in the pull request. The workflow fails before releasing anything if it is missing.
 #
-# Repository settings needed:
+# Settings needed, in the repository environment "Curseforge":
 #   Secret   CURSEFORGE_API_TOKEN   token from https://authors.curseforge.com/account/api-tokens
 #   Variable CURSEFORGE_PROJECT_ID  numeric project id (shown on the CurseForge project page)
 
@@ -128,6 +128,7 @@ jobs:
 
   curseforge:
     needs: github-release
+    environment: Curseforge
     # Runs after a new GitHub release, or by hand (workflow_dispatch) for an existing one.
     if: >-
       !cancelled() && (
