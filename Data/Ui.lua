@@ -812,7 +812,7 @@ WPS.L.ui = {
 ["Head"]="Huvud",
 ["Neck"]="Hals",
 ["Shoulder"]="Axlar",
-["Back"]="Rygg",
+["Back"]="Tillbaka", -- knappar och flikar; utrustningsplatsen i tooltips = Rygg (WPS.L.ui_tooltip nedan)
 ["Chest"]="Bröst",
 ["Wrist"]="Handleder",
 ["Hands"]="Händer",
@@ -964,4 +964,10 @@ WPS.L.ui = {
 ["Show All Level Ranges"]="Visa alla nivåintervall",
 ["Zone"]="Zon",
 ["|cff808080Select Playstyle (required)|r"]="|cff808080Välj spelstil (obligatoriskt)|r",
+}
+-- Tooltips: ord som betyder något annat i en tooltip än i ett fönster. Används före WPS.L.ui i
+-- föremålstooltips (Tooltips.lua) och i tooltips som UI-genomgången översätter, t.ex. tooltipen
+-- över utrustningsplatserna på rollfigurspanelen (UI.lua). I fönster, knappar och flikar gäller WPS.L.ui.
+WPS.L.ui_tooltip = {
+["Back"]="Rygg", -- wps:skillnad utrustningsplatsen för mantlar; som knapp och flik är Back "Tillbaka"
 }

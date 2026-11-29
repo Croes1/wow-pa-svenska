@@ -51,14 +51,40 @@ end
 
 local seen -- rader i det fönster som visas just nu, för /wps fel
 
-local function Note(fs)
+-- Dialograder som saknar översättning samlas i WPSDB.gossipMissing (nyckel -> engelsk text med $N),
+-- så att de kan översättas i nästa omgång. Följer med SavedVariables-filen, som /wps fel.
+local MISSING_MAX = 500
+
+local function RememberMissing(key, norm)
+	local db = WPS.db
+	if not db then return end
+	local t = db.gossipMissing or {}
+	db.gossipMissing = t
+	if t[key] then return end
+	local n = 0
+	for _ in pairs(t) do n = n + 1 end
+	if n < MISSING_MAX then t[key] = norm end
+end
+
+-- collect = false för rader som inte är dialog (uppdragstitlar i gossiplistan).
+local function Note(fs, collect)
 	if not (seen and fs and fs.GetText) then return end
 	local en, sv = fs:GetText(), nil
 	local d = done[fs]
 	if d and d.sv == en then en, sv = d.en, d.sv end
 	if type(en) == "string" and en ~= "" then
-		seen[#seen + 1] = { key = Key(Normalize(en)), en = en, sv = sv }
+		local norm = Normalize(en)
+		local key = Key(norm)
+		seen[#seen + 1] = { key = key, en = en, sv = sv }
+		if not sv and collect ~= false then RememberMissing(key, norm) end
 	end
+end
+
+-- Uppdragsknappar i gossiplistan (tillgängliga/pågående uppdrag) är inte dialog.
+local function IsQuestRow(row)
+	local ok, data = pcall(function() return row.GetElementData and row:GetElementData() end)
+	local t = ok and type(data) == "table" and data.buttonType
+	return t ~= nil and (t == GOSSIP_BUTTON_TYPE_AVAILABLE_QUEST or t == GOSSIP_BUTTON_TYPE_ACTIVE_QUEST)
 end
 
 ---------------------------------------------------------------------------
@@ -128,7 +154,7 @@ local function TranslateRow(row)
 		local before = fs:GetText()
 		Translate(fs)
 		if fs:GetText() ~= before and row.Resize then pcall(row.Resize, row) end
-		Note(fs)
+		Note(fs, not IsQuestRow(row))
 	end
 	if row.Text and row.Text ~= fs then
 		Translate(row.Text)

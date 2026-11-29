@@ -51,8 +51,9 @@ Några användbara kommandon:
 | `/wps diag` | Visar diagnostikinformation |
 | `/wps fel <kommentar>` | Rapporterar en felaktig översättning |
 | `/wps tipdebug on` / `off` | Loggar tooltips för felsökning (t.ex. text som blinkar) |
+| `/wps tangent alt` / `ctrl` / `shift` / `av` | Väljer tangenten som visar engelskan i tooltips |
 
-Du kan också hålla **Alt** över en tooltip för att tillfälligt visa den engelska texten.
+Du kan också hålla **Alt** över en tooltip för att tillfälligt visa den engelska texten. Tangenten kan bytas till Ctrl eller Shift, eller stängas av, i inställningarna eller med `/wps tangent`.
 
 ### Hjälp till!
 

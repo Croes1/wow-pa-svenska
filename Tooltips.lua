@@ -1,5 +1,5 @@
 -- Item-, spell-, buff- och NPC-tooltips via TooltipDataProcessor (efterhook, ingen ersättning av Blizzards kod).
--- Håll Alt för att se engelskan. Items får en grå rad med originalnamnet (AH-sökning kräver engelska).
+-- Håll den valda tangenten (Alt som standard, se inställningarna) för att se engelskan. Items får en grå rad med originalnamnet (AH-sökning kräver engelska).
 
 local _, WPS = ...
 
@@ -34,7 +34,7 @@ local function FindLine(tooltip, matches)
 end
 
 local function Active(category)
-	return WPS.On(category) and not IsAltKeyDown()
+	return WPS.On(category) and not WPS.OriginalKeyDown()
 end
 
 ---------------------------------------------------------------------------
@@ -95,7 +95,7 @@ WPS.tooltipHandled = setmetatable({}, { __mode = "k" })
 
 local function TranslateDataLines(tooltip, data)
 	WPS.tooltipHandled[tooltip] = true
-	local translate = WPS.UITranslate
+	local translate = WPS.UITranslateTooltip or WPS.UITranslate
 	local lines = data and data.lines
 	if not (translate and lines and WPS.On("ui")) then return end
 	local own = {}
@@ -147,7 +147,7 @@ local function OnItem(tooltip, data)
 	if t.n and english and english ~= t.n then
 		line1:SetText(t.n)
 		-- Grå rad med originalnamn skapat genom AddLine() taintar oss.
-		-- För nu visar tooltips bara svenska namn; du kan se engelska med Alt.
+		-- För nu visar tooltips bara svenska namn; du kan se engelska med tangenten för originaltext.
 	end
 
 	if t.d and t.h then
@@ -324,7 +324,7 @@ local function Safe(fn)
 		local ok, res = pcall(fn, tooltip, data)
 		if dbg then
 			WPS.TipLog("post", kind, tooltip:GetName(), "id=" .. Show(data and data.id), "type=" .. Show(data and data.type),
-				"alt=" .. Show(IsAltKeyDown()), ok and Show(res or "-") or ("ERROR:" .. Show(res)),
+				"alt=" .. Show(WPS.OriginalKeyDown()), ok and Show(res or "-") or ("ERROR:" .. Show(res)),
 				"|", before, "->", Line1(tooltip))
 		end
 		if dbg then pcall(LogDataLines, tooltip, data, kind) end
@@ -391,7 +391,7 @@ WPS.OnLogin(function()
 			local fs = _G[name .. "TextLeft" .. i]
 			local text = fs and fs:GetText()
 			if text and not isSecret(text) and EXTRA[text] then
-				local sv = WPS.UITranslate(text)
+				local sv = (WPS.UITranslateTooltip or WPS.UITranslate)(text)
 				if sv then fs:SetText(sv) end
 			end
 		end
@@ -456,11 +456,11 @@ WPS.OnLogin(function()
 		end
 	end
 
-	-- Alt tryckt/släppt medan tooltipen visas: bygg om den.
+	-- Tangenten för engelska (Alt som standard) tryckt/släppt medan tooltipen visas: bygg om den.
 	local f = CreateFrame("Frame")
 	f:RegisterEvent("MODIFIER_STATE_CHANGED")
 	f:SetScript("OnEvent", function(_, _, key)
-		if (key == "LALT" or key == "RALT") and GameTooltip:IsShown() and GameTooltip.RefreshData then
+		if WPS.IsOriginalModifier(key) and GameTooltip:IsShown() and GameTooltip.RefreshData then
 			GameTooltip:RefreshData()
 		end
 	end)

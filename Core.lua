@@ -4,7 +4,7 @@
 
 local ADDON, WPS = ...
 
-WPS.L = { quest = {}, item = {}, spell = {}, gossip = {}, npc = {}, zone = {}, ui = {}, names = {}, qtext = {} }
+WPS.L = { quest = {}, item = {}, spell = {}, gossip = {}, npc = {}, zone = {}, ui = {}, ui_tooltip = {}, names = {}, qtext = {} }
 WPS.hooks = {}          -- namn -> true/false, visas av /wps diag
 WPS.showOriginal = false -- växlas med tangenten, gäller bara denna session
 WPS.last = {}           -- det som senast visades per ställe, för /wps fel
@@ -17,7 +17,42 @@ function WPS.Remember(slot, data)
 	WPS.last[slot] = data
 end
 
-local DEFAULTS = { quest = true, gossip = true, item = true, spell = true, npc = true, zone = true, chat = true, ui = true, uimenu = true, meters = false }
+local DEFAULTS = { quest = true, gossip = true, item = true, spell = true, npc = true, zone = true, chat = true, ui = true, uimenu = true, meters = false, origKey = "ALT" }
+
+-- Tangenten som visar engelskan i tooltips medan den hålls (inställningspanelen, /wps tangent).
+-- NONE stänger av funktionen.
+WPS.ORIG_KEYS = {
+	{ key = "ALT", label = "Alt", down = function() return IsAltKeyDown and IsAltKeyDown() end },
+	{ key = "CTRL", label = "Ctrl", down = function() return IsControlKeyDown and IsControlKeyDown() end },
+	{ key = "SHIFT", label = "Shift", down = function() return IsShiftKeyDown and IsShiftKeyDown() end },
+	{ key = "NONE", label = "Av" },
+}
+
+local function OrigKey()
+	local want = WPS.db and WPS.db.origKey or "ALT"
+	for _, k in ipairs(WPS.ORIG_KEYS) do
+		if k.key == want then return k end
+	end
+	return WPS.ORIG_KEYS[1]
+end
+
+-- Hålls den valda tangenten nere just nu?
+function WPS.OriginalKeyDown()
+	local k = OrigKey()
+	return k.down and k.down() and true or false
+end
+
+-- Gäller MODIFIER_STATE_CHANGED (LALT, RCTRL, LSHIFT ...) den valda tangenten?
+function WPS.IsOriginalModifier(key)
+	local k = OrigKey()
+	return k.down ~= nil and type(key) == "string" and key:sub(2) == k.key
+end
+
+-- Namnet på den valda tangenten, för hjälptexter ("Alt"), eller nil om funktionen är av.
+function WPS.OriginalKeyLabel()
+	local k = OrigKey()
+	return k.down and k.label or nil
+end
 
 -- Rutorna i inställningspanelen (Options.lua) och /wps <namn> on|off. group styr rubriken i panelen.
 WPS.CATEGORIES = {
