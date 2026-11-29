@@ -219,8 +219,44 @@ end
 -- NPC:er (muspekaren över en varelse)
 ---------------------------------------------------------------------------
 
+local function Plain(s)
+	return (s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
+end
+
+-- Spelare: "Level 38 Human Warrior (Player)". Ras och klass kan innehålla mellanslag ("Night Elf"),
+-- så formatnycklarna i Ui.lua kan inte dela upp dem. Spelarens engelska ras och klass fås exakt från
+-- GUID:en, och just de orden byts på den rad som innehåller båda.
+local function TranslatePlayerLine(tooltip, guid)
+	if not (GetPlayerInfoByGUID and WPS.On("ui")) then return end
+	local classLocal, classFile, raceLocal, raceFile = GetPlayerInfoByGUID(guid)
+	if isSecret(classLocal) or isSecret(raceLocal) then return end
+	local raceSv = raceFile and WPS.RACE_SV[raceFile]
+	local classSv = classFile and WPS.CLASS_SV[classFile]
+	if not (raceSv and classSv and raceLocal and classLocal) then return end
+	local name = tooltip:GetName()
+	for i = 2, tooltip:NumLines() do
+		local fs = _G[name .. "TextLeft" .. i]
+		local text = fs and fs:GetText()
+		local usable = type(text) == "string" and not isSecret(text)
+		if usable and (text:find("^Level ") or text:find("^Nivå "))
+			and text:find(raceLocal, 1, true) and text:find(classLocal, 1, true) then
+			local out = text:gsub("^Level ", "Nivå ")
+			out = out:gsub(Plain(raceLocal), raceSv, 1)
+			out = out:gsub(Plain(classLocal), classSv, 1)
+			out = out:gsub(" %(Player%)$", " (spelare)")
+			if out ~= text then
+				fs:SetText(out)
+				tooltip:Show()
+			end
+			return
+		end
+	end
+end
+
 local function OnUnit(tooltip, data)
-	if not (data and data.guid and Active("npc")) then return end
+	if not (data and data.guid) or isSecret(data.guid) then return end
+	if data.guid:match("^Player%-") then pcall(TranslatePlayerLine, tooltip, data.guid) end
+	if not Active("npc") then return end
 	local unitType, id = data.guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)")
 	local isNpc = unitType == "Creature" or unitType == "Vehicle"
 	local sv = isNpc and WPS.L.npc[tonumber(id)]
@@ -364,6 +400,50 @@ WPS.OnLogin(function()
 		if tip then
 			pcall(hooksecurefunc, tip, "AddLine", function(self) pcall(TranslateExtras, self) end)
 			pcall(hooksecurefunc, tip, "Show", function(self) pcall(TranslateExtras, self) end)
+		end
+	end
+
+	-- Yrkesfönstren (Classic): SetTradeSkillItem och SetCraftItem är äldre metoder som inte går genom
+	-- TooltipDataProcessor, så post-anropen ovan körs aldrig för dem. Fönstrets OnUpdate bygger om
+	-- tooltipen varje bildruta medan muspekaren står på ikonen, och bara UI-genomgången (var 0,2 s)
+	-- översatte: det blinkade (debug_data/item_flicker, Parachute Cloak). Översätt direkt efter varje
+	-- ombyggnad med samma OnItem som övriga föremål; raderna som finns just då räknas som Blizzards.
+	local itemFromLegacy = Safe(OnItem)
+	local function AfterLegacyItem(tip, link)
+		if type(link) ~= "string" or isSecret(link) then return end
+		local id = tonumber(link:match("|Hitem:(%d+)"))
+		if not id then return end
+		local lines, name = {}, tip:GetName()
+		for i = 1, tip:NumLines() do
+			local line = {}
+			for _, side in ipairs({ "Left", "Right" }) do
+				local fs = _G[name .. "Text" .. side .. i]
+				local text = fs and fs:IsShown() and fs:GetText()
+				if type(text) == "string" and text ~= "" and not isSecret(text) then
+					line[side == "Left" and "leftText" or "rightText"] = text
+				end
+			end
+			lines[#lines + 1] = line
+		end
+		itemFromLegacy(tip, { id = id, lines = lines })
+	end
+	local legacy = {
+		SetTradeSkillItem = function(skill, reagent)
+			if reagent then return GetTradeSkillReagentItemLink and GetTradeSkillReagentItemLink(skill, reagent) end
+			return GetTradeSkillItemLink and GetTradeSkillItemLink(skill)
+		end,
+		SetCraftItem = function(index, reagent)
+			if reagent then return GetCraftReagentItemLink and GetCraftReagentItemLink(index, reagent) end
+			return GetCraftItemLink and GetCraftItemLink(index)
+		end,
+	}
+	for method, getLink in pairs(legacy) do
+		if GameTooltip and GameTooltip[method] then
+			local ok = pcall(hooksecurefunc, GameTooltip, method, function(tip, a, b)
+				local okLink, link = pcall(getLink, a, b)
+				if okLink then pcall(AfterLegacyItem, tip, link) end
+			end)
+			WPS.hooks["Tooltip: yrkesfönster (" .. method .. ")"] = ok
 		end
 	end
 

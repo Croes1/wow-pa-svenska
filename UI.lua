@@ -178,9 +178,16 @@ local function Handled(frame)
 	return frame and WPS.tooltipHandled and WPS.tooltipHandled[frame]
 end
 
+-- Alt visar originaltexten i tooltips (Tooltips.lua: Active). Genomgången får inte översätta
+-- tillbaka medan Alt hålls, annars växlar tooltipen mellan engelska och svenska (item_flicker-loggen).
+local function AltOriginal(frame)
+	return (frame == GameTooltip or frame == ItemRefTooltip) and IsAltKeyDown and IsAltKeyDown()
+end
+
 local function AfterSetText(fs)
 	if busy or not WPS.On("ui") then return end
-	if Handled(fs.GetParent and fs:GetParent()) then return end
+	local parent = fs.GetParent and fs:GetParent()
+	if Handled(parent) or AltOriginal(parent) then return end
 	busy = true
 	pcall(Apply, fs)
 	busy = false
@@ -307,6 +314,7 @@ local function HookGameTooltip()
 	-- Tooltipens bredd räknas ut för den engelska texten innan vi byter den. Den svenska texten är ofta
 	-- längre ("Besvärjelsebok (P)") och klipps då med "...". Show() på en synlig tooltip mäter om den.
 	local function WalkTooltip(self)
+		if AltOriginal(self) then return end
 		textChanged = false
 		SafeWalk(self)
 		if textChanged and self:IsShown() then pcall(self.Show, self) end

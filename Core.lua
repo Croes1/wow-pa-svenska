@@ -142,6 +142,8 @@ local RACE_SV = {
 	Human = "Människa", Dwarf = "Dvärg", NightElf = "Nattalv", Gnome = "Gnom", Orc = "Orch",
 	Scourge = "Odöd", Tauren = "Tauren", Troll = "Troll",
 }
+-- Tooltips.lua byter ras och klass på spelarraden ("Level 38 Human Warrior (Player)").
+WPS.CLASS_SV, WPS.RACE_SV = CLASS_SV, RACE_SV
 
 function WPS.Expand(s)
 	if type(s) ~= "string" or not s:find("$", 1, true) then return s end
