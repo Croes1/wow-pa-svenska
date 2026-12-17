@@ -5,8 +5,9 @@
 -- dem: SetText på en FontString är inte skyddat, så inget taint följer med till Blizzards kod.
 -- De globala strängarna (SET_FOCUS ...) skrivs aldrig över; det skulle smitta skyddad kod som läser dem.
 --
--- Menyer: Menu.ModifyMenu, Blizzards väg för addons att ändra menyer. Varje rad får en initializer
---   som byter texten på knappen när menyn ritas.
+-- Menyer: Menu.ModifyMenu används bara som signal att en meny öppnas. Menybeskrivningarna rörs inte
+--   (en initializer på Blizzards rader taintade Pick(): SetRaidTarget blockerades); i stället byts
+--   texten på den öppna menyns knappar, som i fönstren.
 -- Fönster: medan ett fönster är öppet gås dess synliga texter igenom några gånger i sekunden. Listor
 --   i ScrollBox återanvänder sina rader när man rullar eller byter kategori, så en enstaka genomgång
 --   vid OnShow räcker inte.
@@ -158,11 +159,13 @@ end
 
 -- Sätts när Apply bytt en text; HookGameTooltip läser den för att få tooltipen att mäta om sig.
 local textChanged = false
+local changedFS = {} -- tooltiprader som Apply bytt sedan senaste tömningen (för tooltipens bredd)
 
 local function Apply(fs)
 	local text = fs:GetText()
 	if isSecret(text) or type(text) ~= "string" or text == "" then return end
-	local sv = IsTooltip(fs.GetParent and fs:GetParent()) and WPS.UITranslateTooltip(text) or Translate(text)
+	local inTip = IsTooltip(fs.GetParent and fs:GetParent())
+	local sv = inTip and WPS.UITranslateTooltip(text) or Translate(text)
 	if sv and sv ~= text then
 		if WPS.TipLog and WPS.db and WPS.db.tipDebug then
 			local n = fs.GetName and fs:GetName()
@@ -170,6 +173,7 @@ local function Apply(fs)
 		end
 		fs:SetText(sv)
 		textChanged = true
+		if inTip then changedFS[#changedFS + 1] = fs end
 		WPS.Remember("ui", { en = text, sv = sv })
 	end
 end
@@ -322,12 +326,32 @@ local function HookGameTooltip()
 	local f = GameTooltip
 	if not f or hooked.GameTooltip or not f.HookScript then return end
 	-- Tooltipens bredd räknas ut för den engelska texten innan vi byter den. Den svenska texten är ofta
-	-- längre ("Besvärjelsebok (P)") och klipps då med "...". Show() på en synlig tooltip mäter om den.
+	-- längre ("Besvärjelsebok (P)") och klipps då med "...". Show() får inte anropas härifrån: det kör
+	-- Blizzards OnShow i vår (taintade) körning, och tooltipen ägs ofta av en menyrad eller en skyddad
+	-- knapp. I stället breddas de rader vi bytt, och tooltipen lika mycket. Vid OnHide får raderna
+	-- automatisk bredd igen (SetWidth(0)), så nästa tooltip mäts av klienten som vanligt.
+	local widened = {}
+	local function Fit(self)
+		local grow = 0
+		for _, fs in ipairs(changedFS) do
+			if fs.GetUnboundedStringWidth and fs:IsShown() then
+				local need, have = fs:GetUnboundedStringWidth(), fs:GetWidth()
+				if need > have + 0.5 then
+					grow = math.max(grow, need - have)
+					fs:SetWidth(need)
+					widened[fs] = true
+				end
+			end
+		end
+		if grow > 0 then self:SetWidth(self:GetWidth() + grow) end
+	end
 	local function WalkTooltip(self)
 		if AltOriginal(self) then return end
 		textChanged = false
+		wipe(changedFS)
 		SafeWalk(self)
-		if textChanged and self:IsShown() then pcall(self.Show, self) end
+		if textChanged and self:IsShown() then pcall(Fit, self) end
+		wipe(changedFS)
 	end
 	local ok = pcall(function()
 		f:HookScript("OnShow", function(self)
@@ -345,6 +369,8 @@ local function HookGameTooltip()
 		f:HookScript("OnHide", function()
 			if tickers.GameTooltip then tickers.GameTooltip:Cancel() end
 			tickers.GameTooltip = nil
+			for fs in pairs(widened) do pcall(fs.SetWidth, fs, 0) end
+			wipe(widened)
 		end)
 	end)
 	hooked.GameTooltip = ok
@@ -446,35 +472,80 @@ local MENU_TAGS = {
 	"COMMUNITIES_GUILD_MEMBER", "COMMUNITIES_WOW_MEMBER", "BOSS", "ARENAENEMY", "VEHICLE", "RECENT_ALLY",
 }
 
-local function TranslateButton(button)
-	if not WPS.On("uimenu") then return end
-	pcall(function()
-		for _, r in ipairs({ button:GetRegions() }) do
-			if r:GetObjectType() == "FontString" then Apply(r) end
-		end
-	end)
-end
+-- Blizzards menybeskrivningar (root och dess rader) får inte röras härifrån: allt vi skriver i dem, även
+-- det som skapas när de bara räknas upp, läses sedan av Pick() när en rad väljs. Då blir valet taintat
+-- och skyddade anrop blockeras (taint.log: "reading field proxy" -> SetRaidTarget()). ModifyMenu är
+-- därför bara en signal; texterna byts på menyramarna efter att de ritats. Menyramarna får inga hooks
+-- (hooksecurefunc skriver i ramens tabell): bara SetText på FontStrings, som inte är skyddat.
+local MENU_INTERVAL = 0.1
+local menuTicker
 
--- Rader och undermenyer (Målmarkering -> Stjärna ...) får samma initializer.
-local function Decorate(desc, depth)
-	if desc.AddInitializer then desc:AddInitializer(TranslateButton) end
-	if depth < 4 and desc.EnumerateElementDescriptions then
-		for _, child in desc:EnumerateElementDescriptions() do Decorate(child, depth + 1) end
+local function WalkText(frame, depth)
+	if (frame.IsForbidden and frame:IsForbidden()) or not frame:IsVisible() then return end
+	for _, r in ipairs({ frame:GetRegions() }) do
+		if r:GetObjectType() == "FontString" and r:IsVisible() then pcall(Apply, r) end
+	end
+	if depth < 30 then
+		for _, child in ipairs({ frame:GetChildren() }) do WalkText(child, depth + 1) end
 	end
 end
 
+local function OpenMenu()
+	local mgr = Menu.GetManager and Menu.GetManager()
+	local open = mgr and mgr.GetOpenMenu and mgr:GetOpenMenu()
+	if open and open.IsShown and open:IsShown() then return open end
+end
+
+-- Undermenyer (Målmarkering -> Dödskalle) är egna ramar. De som musen är över gås igenom: överst
+-- under UIParent i kedjan, och bara om den ligger i samma lager (strata) som den öppna menyn.
+local function HoveredMenu(root)
+	local foci = GetMouseFoci and GetMouseFoci() or { GetMouseFocus and GetMouseFocus() }
+	local strata = root:GetFrameStrata()
+	local found = {}
+	for _, f in ipairs(foci) do
+		local top, n = f, 0
+		while top and top.GetParent and n < 10 do
+			local parent = top:GetParent()
+			if not parent or parent == UIParent then break end
+			top, n = parent, n + 1
+		end
+		if top and top ~= root and top ~= WorldFrame and top ~= UIParent and top.GetFrameStrata
+			and top:GetFrameStrata() == strata then
+			found[#found + 1] = top
+		end
+	end
+	return found
+end
+
+local function WalkMenus()
+	local root = OpenMenu()
+	if not root or not WPS.On("uimenu") then
+		if menuTicker then menuTicker:Cancel() end
+		menuTicker = nil
+		return
+	end
+	pcall(WalkText, root, 0)
+	local ok, hovered = pcall(HoveredMenu, root)
+	if ok then
+		for _, f in ipairs(hovered) do pcall(WalkText, f, 0) end
+	end
+end
+
+local function OnMenuOpened()
+	if not WPS.On("uimenu") then return end
+	-- Menyn ritas efter ModifyMenu-anropen; därför nästa bildruta.
+	C_Timer.After(0, WalkMenus)
+	if not menuTicker then menuTicker = C_Timer.NewTicker(MENU_INTERVAL, WalkMenus) end
+end
+
 local function HookMenus()
-	if not (Menu and Menu.ModifyMenu) then
+	if not (Menu and Menu.ModifyMenu and Menu.GetManager) then
 		WPS.hooks["Menu.ModifyMenu"] = false
 		return
 	end
 	for _, tag in ipairs(MENU_TAGS) do
-		pcall(Menu.ModifyMenu, "MENU_UNIT_" .. tag, function(_, root)
-			if not WPS.On("uimenu") then return end
-			pcall(function()
-				for _, desc in root:EnumerateElementDescriptions() do Decorate(desc, 1) end
-			end)
-		end)
+		-- Argumenten (owner, root, contextData) används inte; se ovan.
+		pcall(Menu.ModifyMenu, "MENU_UNIT_" .. tag, function() OnMenuOpened() end)
 	end
 	WPS.hooks["Menu.ModifyMenu"] = true
 end
